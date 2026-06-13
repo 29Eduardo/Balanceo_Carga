@@ -1,0 +1,88 @@
+version: '3'
+
+services:
+
+  base_principal:
+    container_name: Maestro
+    image: mysql:8.0
+    ports:
+      - "6000:3306"
+    # Añadimos configuraciones para evitar choques de IDs en replicación bidireccional
+    command: --server-id=1 --log-bin=mysql-bin --binlog-do-db=replica --auto-increment-increment=2 --auto-increment-offset=1
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: replica
+    volumes:
+      - master_data:/var/lib/mysql
+
+  base_secundario:
+    container_name: Esclavo
+    image: mysql:8.0
+    ports:
+      - "6001:3306"
+    # Server-id diferente y desfase de auto-incremento para el segundo maestro
+    command: --server-id=2 --log-bin=mysql-bin --binlog-do-db=replica --auto-increment-increment=2 --auto-increment-offset=2
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: replica
+    volumes:
+      - esclavo_data:/var/lib/mysql
+
+  admin_BD:
+    container_name: Admin
+    image: phpmyadmin:latest
+    ports:
+      - "6002:80"
+    environment:
+      PMA_HOSTS: "base_principal,base_secundario"
+      PMA_ARBITRARY: 1
+    depends_on:
+      - base_principal
+      - base_secundario
+
+  ServidorWeb1:
+    build:
+      context: ./formulario/App1  # CORREGIDO: Apunta a la subcarpeta App1
+      dockerfile: Dockerfile
+    image: w9-servidorweb1
+    container_name: ServidorWeb1
+    ports:
+      - "6003:5000"
+    environment:
+      DB_HOST: base_principal
+      NODO_NAME: Nodo1
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: replica
+    depends_on:
+      - base_principal
+
+  ServidorWeb2:
+    build:
+      context: ./formulario/App2  # CORREGIDO: Apunta a la subcarpeta App2
+      dockerfile: Dockerfile
+    image: w9-servidorweb2
+    container_name: ServidorWeb2
+    ports:
+      - "6004:5000"
+    environment:
+      DB_HOST: base_secundario
+      NODO_NAME: Nodo2
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: replica
+    depends_on:
+      - base_secundario
+
+  balanceador:
+    build:
+      context: ./formulario/nginx
+      dockerfile: Dockerfile
+    container_name: Balanceador
+    ports:
+      - "6032:80"
+    depends_on:
+      - ServidorWeb1
+      - ServidorWeb2
+
+volumes:
+  master_data:
+  esclavo_data:
